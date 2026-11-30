@@ -38,7 +38,7 @@ jobs:
               id: kernel
               run: echo "release=$(uname -r)" >> "${GITHUB_OUTPUT}"
             - name: Install apt dependencies
-              uses: awalsh128/cache-apt-pkgs-action@v1
+              uses: awalsh128/cache-apt-pkgs-action@v2
               with:
                   packages: clang-18 llvm-18 libelf-dev zlib1g-dev linux-headers-${{ steps.kernel.outputs.release }}
                   version: 1.0
