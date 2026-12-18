@@ -115,6 +115,10 @@ static __always_inline int _parse_from(u8 *data, u8 *data_end, u16 start, struct
 
     u32 i;
     bpf_for(i, start, len+1) {
+        // A no-op, since `i < len + 1`: bounds `i` for kernels before 6.8, which
+        // learn nothing from comparing it with `len` and would see `data + i`
+        // as a pointer up to 4 GiB past `data`, too far to bounds-check.
+        bpf_clamp_uminmax(i, 0, MAX_BYTES);
         if (data + i + 1 > data_end) break;
         u8 c = data[i];
 
@@ -148,6 +152,8 @@ static __always_inline int _parse_from(u8 *data, u8 *data_end, u16 start, struct
 // Returns the header length, or a negative error in case of failure.
 SEC("freplace")
 int parse_msg(struct sk_msg_md *msg, struct http_parse_res *pres __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+
     u32 cidx[MAX_MATCHES] = { [0 ... MAX_MATCHES - 1] = CIDX_NONE };
     u32 msg_start = 0;
     u16 s = s_init;
@@ -177,6 +183,7 @@ int parse_msg(struct sk_msg_md *msg, struct http_parse_res *pres __arg_nonnull) 
 // Returns the header length, or a negative error in case of failure.
 SEC("freplace")
 int parse_skb(struct __sk_buff *skb, u32 off, struct http_parse_res *pres __arg_nonnull, struct null_prefix *null_prefix) {
+    beeper_check_nonnull(pres, -EINVAL);
     if (off >= MAX_BYTES) return -E2BIG;
     if (off > skb->len) return -EINVAL;
     if (off == skb->len) return -EAGAIN;
@@ -202,6 +209,7 @@ int parse_skb(struct __sk_buff *skb, u32 off, struct http_parse_res *pres __arg_
 // Returns whether the parser captured a range for the match `idx`.
 SEC("freplace")
 bool matched(const struct http_parse_res *pres __arg_nonnull, u8 idx) {
+    beeper_check_nonnull(pres, false);
     if (idx >= MAX_MATCHES) return false;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];
@@ -214,6 +222,8 @@ bool matched(const struct http_parse_res *pres __arg_nonnull, u8 idx) {
 // Returns 0 on success, or a negative error in case of failure.
 SEC("freplace")
 int get_match_msg(const struct sk_msg_md *msg, const struct http_parse_res *pres __arg_nonnull, u8 idx, struct bytes* str __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(str, -EINVAL);
     if (idx >= MAX_MATCHES) return -EINVAL;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];
@@ -235,6 +245,8 @@ int get_match_msg(const struct sk_msg_md *msg, const struct http_parse_res *pres
 // pointers.
 SEC("freplace")
 int get_match_skb(const struct __sk_buff *skb, const struct http_parse_res *pres __arg_nonnull, u8 idx, struct bytes* str __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(str, -EINVAL);
     if (idx >= MAX_MATCHES) return -EINVAL;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];

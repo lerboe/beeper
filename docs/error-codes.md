@@ -14,7 +14,7 @@ bytes consumed; a match getter returns `0` on success.
 | `-EFAULT` | A BPF pull/read failed or an HTTP/1 captured range is no longer readable. | Stop using the current parse result, log the failure, and check buffer lifetime and BPF helper behavior. Retrying by corking is not sufficient. |
 | `-ENOSPC` | HTTP/2 map-backed parser state or scratch storage could not be allocated. | Fail this parse, check map capacity and resource pressure, and retry only after restoring capacity. |
 | `-ENOENT` | A requested match or dynamic-table entry does not exist, or an HTTP/2 value can no longer be resolved. | For an optional capture, continue without it. For an expected capture or table entry, investigate the match ID and connection/table state. |
-| `-EINVAL` | The caller supplied an invalid match ID, HPACK index 0, or an HTTP/1 skb offset beyond the buffer. | Fix the caller argument. Do not retry unchanged. |
+| `-EINVAL` | The caller supplied an invalid match ID, HPACK index 0, an HTTP/1 skb offset beyond the buffer, or a NULL pointer argument. Before Linux 6.8 the verifier doesn't enforce `__arg_nonnull`, so the parser checks for NULL itself. | Fix the caller argument. Do not retry unchanged. |
 | `-ENOSYS` | A declared stub was called before a parser/getter was attached to replace it. | Attach the corresponding parser function before processing traffic. |
 
 HTTP/2 `parse_msg` and `parse_skb` also return `0` when fewer than nine bytes

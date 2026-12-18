@@ -22,10 +22,15 @@ Beeper ([BEEline](https://github.com/nsg-ethz/beeline)'s ParsER) is an applicati
 
 | Protocol | Tests       | SK_SKB | SK_MSG | DYN_PTR | Kernel |
 |----------|-------------|--------|--------|---------|--------|
-| HTTP/1.1 | 19          | ✅     | ✅     | 🚧 WIP  |  ≥ 6.8  |
-| HTTP/2   | 39 + h2spec | ✅     | ✅     | 🚧 WIP  | ≥ 6.8   |
+| HTTP/1.1 | 19          | ✅     | ✅     | 🚧 WIP  | ≥ 6.8, 6.6.80+  |
+| HTTP/2   | 39 + h2spec | ✅     | ✅     | 🚧 WIP  | ≥ 6.8, 6.6.160+ |
 | RESP2    | 🚧 WIP      |        |        |         |        |
 | DNS      | 🚧 WIP      |        |        |         |        |
+
+On the 6.6 LTS series, the parsers load from the stable releases above: 6.6.160 is
+where 6.6 took the verifier's two-register branch logic from 6.8, without which it
+gives up on the HTTP/2 parser. Earlier 6.6 releases, and 6.4, 6.5 and 6.7, which
+never got it, are not supported. `ci/kernels.sh` runs the tests on any of them.
 
 ## Use Cases
 
