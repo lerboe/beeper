@@ -68,3 +68,58 @@ jobs:
             - name: Run HTTP/2 conformance tests (h2spec)
               run: ./ci/h2spec.sh
               if: matrix.rust == 'stable'
+
+    kernels:
+        # The test job runs on the runner's own kernel, which honours __arg_nonnull
+        # and bounds loop indices from comparisons the older verifiers can't use.
+        # This one boots the oldest supported kernels in VMs, so that a parser
+        # change that only loads on newer kernels fails here.
+        name: Test on older kernels
+        runs-on: ubuntu-24.04
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+            - name: "Get kernel release"
+              id: kernel
+              run: echo "release=$(uname -r)" >> "${GITHUB_OUTPUT}"
+            - name: Install apt dependencies
+              uses: awalsh128/cache-apt-pkgs-action@v2
+              with:
+                  packages: clang-18 llvm-18 libelf-dev zlib1g-dev linux-headers-${{ steps.kernel.outputs.release }} qemu-system-x86 virtme-ng
+                  version: 1.0
+            - name: Configure apt dependencies
+              run: |
+                  sudo ln -sf /usr/include/asm-generic /usr/include/asm
+                  sudo rm -f /bin/clang && sudo ln -s /usr/bin/clang-18 /bin/clang && sudo ln -s /usr/bin/llvm-strip-18 /bin/llvm-strip
+            - name: Enable KVM
+              run: |
+                  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+                  sudo udevadm control --reload-rules
+                  sudo udevadm trigger --name-match=kvm
+            - name: Cache bpftool
+              id: cache-bpftool
+              uses: actions/cache@v6
+              with:
+                  path: /usr/local/sbin/bpftool
+                  key: bpftool-v7.7.0-${{ runner.os }}-${{ runner.arch }}
+            - name: Install bpftool
+              if: steps.cache-bpftool.outputs.cache-hit != 'true'
+              env:
+                  BPFTOOL_VERSION: v7.7.0
+              run: |
+                  arch=$([ "${{ runner.arch }}" = "ARM64" ] && echo arm64 || echo amd64)
+                  curl -sSL "https://github.com/libbpf/bpftool/releases/download/${BPFTOOL_VERSION}/bpftool-${BPFTOOL_VERSION}-${arch}.tar.gz" | sudo tar -xz -C /usr/local/sbin bpftool
+                  sudo chmod +x /usr/local/sbin/bpftool
+            - uses: Swatinem/rust-cache@v2
+            - name: Cache kernels
+              uses: actions/cache@v6
+              with:
+                  path: ~/.cache/beeper-kernels
+                  key: kernels-v6.6.160-${{ runner.arch }}
+            # 6.6.160 is the oldest kernel both parsers load on. It is where the
+            # 6.6 stable series took the verifier's two-register is_branch_taken()
+            # from 6.8; before it the verifier gives up on the HTTP/2 parser
+            # ("BPF program is too large"). 6.4, 6.5 and 6.7 never got it.
+            - name: Test
+              run: KERNEL_CACHE="$HOME/.cache/beeper-kernels" ./ci/kernels.sh dev v6.6.160

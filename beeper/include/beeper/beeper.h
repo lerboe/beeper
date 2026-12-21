@@ -68,6 +68,20 @@ struct trans {
                  : [min] "i"(UMIN), [max] "i"(UMAX))
 #endif
 
+// Returns `err` from the enclosing function if the pointer argument `ptr` is
+// NULL. Every global or freplace function that dereferences an `__arg_nonnull`
+// argument checks it first with this.
+//
+// The verifier only honours `__arg_nonnull` from Linux 6.8 on. Older kernels
+// verify each pointer argument of a global function as possibly NULL and
+// reject its first dereference ("pointer arithmetic on mem_or_null
+// prohibited, null-check it first"). On 6.8 and later the branch is never
+// taken.
+#define beeper_check_nonnull(ptr, err)                                                             \
+    do {                                                                                           \
+        if (!(ptr)) return (err);                                                                  \
+    } while (0)
+
 // Keeps clang from optimising an unused argument of a stub away, so that the
 // stub keeps the signature the parser program replacing it expects.
 #ifndef __sink

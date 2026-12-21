@@ -203,6 +203,7 @@ static const u32 huff_first_code[HPACK_HUFF_MAXLEN + 2] = {
 // Returns the number of characters the first `src_len` bytes of the Huffman
 // encoded key or value decodes to.
 __noinline __weak u32 hpack_huffman_decoded_len(const struct http2_hdr_field *hf __arg_nonnull, bool is_val, u32 src_len) {
+    beeper_check_nonnull(hf, 0);
     const u8 *src = is_val ? hf->val : hf->key;
     u32 code = 0, len = 0, n = 0;
     u32 i = 0;
@@ -434,7 +435,9 @@ static __always_inline int _match_header_key(const u8 *key __arg_nonnull, u16 ke
     int mid = -ENOENT;
     bpf_for(j, 0, key__sz) {
         u16 a = 0;
-        _next(s, key[j], &s, &a);
+        // `j < key__sz <= HEADER_FIELD_MAXLEN`, but kernels before 6.8 can't
+        // tell from comparing `j` with `key__sz`; the mask bounds it for them.
+        _next(s, key[j & HEADER_FIELD_MASK], &s, &a);
 
         struct http2_action act = _action(a);
         mid = (act.kind == HTTP2A_CAPTURE) ? (int)(act.val & MAX_MATCH_MASK) : -1;
@@ -596,6 +599,9 @@ static __always_inline int _parse_stg_from(const struct msg_ctx *ctx, u16 start,
     u32 val = 0;
 
     bpf_for(i, start, len) {
+        // A no-op, since `i < len`: bounds `i` for kernels before 6.8 (see
+        // `_parse_from` in http1/parser.bpf.c).
+        bpf_clamp_uminmax(i, 0, MAX_BYTES);
         if (data + i + 1 > data_end) return -EFAULT;
         u8 c = data[i];
 
@@ -808,6 +814,10 @@ static __always_inline int _run_action(const struct msg_ctx *ctx __arg_nonnull, 
 // records the values of the fields whose name matches a pattern in `pres`.
 // Returns 0 or a negative error in case of failure.
 __noinline __weak int _parse_hdr_byte(const struct msg_ctx *ctx __arg_nonnull, struct dynamic_table_info *dt_info __arg_nonnull, struct http_parse_res *pres __arg_nonnull, struct http2_parse_state *ps __arg_nonnull, u32 c) {
+    beeper_check_nonnull(ctx, -EINVAL);
+    beeper_check_nonnull(dt_info, -EINVAL);
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(ps, -EINVAL);
     c &= 0xff;
 
     if (ps->skip > 0) {
@@ -872,6 +882,9 @@ static __always_inline int _parse_hdr_from(const struct msg_ctx *ctx, u16 start,
 
     u32 i = start;
     bpf_for(i, start, len) {
+        // A no-op, since `i < len`: bounds `i` for kernels before 6.8 (see
+        // `_parse_from` in http1/parser.bpf.c).
+        bpf_clamp_uminmax(i, 0, MAX_BYTES);
         if (data + i + 1 > data_end) return -EFAULT;
         u8 c = data[i];
 
@@ -930,6 +943,8 @@ struct collected_block {
 // Puts the header block of the HEADERS frame `off` bytes into `ctx` together in
 // `block_bufs`.
 __noinline __weak int _collect_block(const struct msg_ctx *ctx __arg_nonnull, u32 off, struct collected_block *blk __arg_nonnull) {
+    beeper_check_nonnull(ctx, -EINVAL);
+    beeper_check_nonnull(blk, -EINVAL);
     u32 zero = 0;
     struct block_buf *buf = bpf_map_lookup_elem(&block_bufs, &zero);
     if (buf == NULL) return -ENOSPC;
@@ -1119,6 +1134,8 @@ static __always_inline int _parse_frame(const struct msg_ctx *ctx, u32 off, u32 
 // Returns the number of bytes consumed, or a negative error in case of failure.
 SEC("freplace")
 int parse_msg(struct sk_msg_md *msg, struct http_parse_res *pres __arg_nonnull, struct http2_frame *frame __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(frame, -EINVAL);
     u32 size = msg->size;
     if (size < HTTP2_FRAME_HDR_LEN) return 0;
 
@@ -1189,6 +1206,8 @@ int parse_msg(struct sk_msg_md *msg, struct http_parse_res *pres __arg_nonnull, 
 // Returns the number of bytes consumed, or a negative error in case of failure.
 SEC("freplace")
 int parse_skb(struct __sk_buff *skb, u32 off, struct http_parse_res *pres __arg_nonnull, struct http2_frame *frame __arg_nonnull, struct null_prefix *null_prefix) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(frame, -EINVAL);
     if (off > MAX_BYTES) return -E2BIG;
     if (skb->len < off + HTTP2_FRAME_HDR_LEN) return 0;
     bpf_clamp_uminmax(off, 0, MAX_BYTES);
@@ -1259,6 +1278,8 @@ int parse_skb(struct __sk_buff *skb, u32 off, struct http_parse_res *pres __arg_
 // Returns 0 on success, or a negative error in case of failure.
 SEC("freplace")
 int get_dt_entry(const struct ip4_conn *conn __arg_nonnull, u32 idx, struct http2_hdr_field *out __arg_nonnull) {
+    beeper_check_nonnull(conn, -EINVAL);
+    beeper_check_nonnull(out, -EINVAL);
     struct dynamic_table_info *dt_info = bpf_map_lookup_elem(&dynamic_table_info, conn);
     if (idx == 0) return -EINVAL;
     if (dt_info == NULL) return -ENOENT;
@@ -1297,6 +1318,7 @@ static __always_inline bool _is_captured(const struct http_match *m) {
 // be empty.
 SEC("freplace")
 bool matched(const struct http_parse_res *pres __arg_nonnull, u8 idx) {
+    beeper_check_nonnull(pres, false);
     if (idx >= MAX_MATCHES) return false;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];
@@ -1309,6 +1331,8 @@ bool matched(const struct http_parse_res *pres __arg_nonnull, u8 idx) {
 // Returns 0 on success, or a negative error in case of failure.
 SEC("freplace")
 int get_match_msg(const struct sk_msg_md *msg, const struct http_parse_res *pres __arg_nonnull, u8 idx, struct bytes *str __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(str, -EINVAL);
     if (idx >= MAX_MATCHES) return -EINVAL;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];
@@ -1321,6 +1345,8 @@ int get_match_msg(const struct sk_msg_md *msg, const struct http_parse_res *pres
 // Same as `get_match`, for a match taken out of an sk_buff.
 SEC("freplace")
 int get_match_skb(const struct __sk_buff *skb, const struct http_parse_res *pres __arg_nonnull, u8 idx, struct bytes *str __arg_nonnull) {
+    beeper_check_nonnull(pres, -EINVAL);
+    beeper_check_nonnull(str, -EINVAL);
     if (idx >= MAX_MATCHES) return -EINVAL;
 
     struct http_match m = pres->ms[idx & MAX_MATCH_MASK];
